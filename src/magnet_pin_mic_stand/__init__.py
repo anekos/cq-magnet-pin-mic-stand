@@ -1,32 +1,91 @@
+import math
+
 import cadquery as cq
 from click_cadquery import BuildParam, define_app
 from click_cadquery.git import version_number as ver
 
+# extrusion margin beyond each magnet hole, trimmed away by the desk/tip cuts
+_MARGIN = 60.0
+# half-size of the boolean cutter boxes used for the desk/tip cuts
+_CUTTER_HALF = 1000.0
+
 
 class Param(BuildParam):
-    width: int = 100
-    height: int = 100
-    depth: int = 100
-    thickness: float = 2.0
+    width: float = 20.0
+    corner_fillet: float = 3.0
+    tip_chamfer: float = 1.0
+    length: float = 150.0
+    angle: float = 60.0
+    magnet_hole_diameter: float = 15.1
+    magnet_hole_depth: float = 3.0
 
     @property
     def filename(self) -> str:
-        return f"v{ver()}-{self.width}w{self.height}h{self.depth}d{self.thickness}t.stl"
+        return f"v{ver()}-{self.width}w{self.length}l{self.angle}a.stl"
 
 
 def build(param: Param) -> cq.Workplane:
-    result = cq.Workplane("XY")
+    angle_rad = math.radians(param.angle)
+    dir_x = math.cos(angle_rad)
+    dir_z = math.sin(angle_rad)
 
-    result = result.box(
-        length=param.depth,
-        height=param.height,
-        width=param.width,
+    t_min = -_MARGIN
+    t_max = param.length + _MARGIN
+    span = t_max - t_min
+
+    start = cq.Vector(dir_x * t_min, 0, dir_z * t_min)
+    bar_plane = cq.Plane(origin=start, xDir=(0, 1, 0), normal=(dir_x, 0, dir_z))
+    result = cq.Workplane(bar_plane).rect(param.width, param.width).extrude(span)
+
+    long_edges = cq.selectors.ParallelDirSelector(cq.Vector(dir_x, 0, dir_z))
+    result = result.edges(long_edges).fillet(param.corner_fillet)
+
+    # cut flat where the bar meets the desk (Z=0 plane)
+    bottom_cutter = cq.Workplane(
+        obj=cq.Solid.makeBox(
+            2 * _CUTTER_HALF,
+            2 * _CUTTER_HALF,
+            _CUTTER_HALF,
+            pnt=cq.Vector(-_CUTTER_HALF, -_CUTTER_HALF, -_CUTTER_HALF),
+        )
     )
+    result = result.cut(bottom_cutter)
 
-    result = result.faces(">Z").shell(param.thickness, kind="intersection")
+    # cut flat at the tip, perpendicular to the desk (vertical face)
+    tip_x = dir_x * param.length
+    tip_z = dir_z * param.length
+    tip_cutter = cq.Workplane(
+        obj=cq.Solid.makeBox(
+            _CUTTER_HALF,
+            2 * _CUTTER_HALF,
+            2 * _CUTTER_HALF,
+            pnt=cq.Vector(tip_x, -_CUTTER_HALF, -_CUTTER_HALF),
+        )
+    )
+    result = result.cut(tip_cutter)
 
-    fillet = param.thickness / 2
-    result = result.edges("|Z").fillet(fillet)
+    # the tip face's perimeter is a very oblique cut of the tilted bar, which
+    # leaves a knife-sharp edge; a chamfer (not fillet - OCCT rejects any
+    # fillet on this loop above ~0.3mm) takes the edge off it
+    result = result.faces(">X").edges().chamfer(param.tip_chamfer)
+
+    # base magnet hole: axis vertical, opening on the desk-facing bottom
+    base_hole = (
+        cq.Workplane(cq.Plane(origin=(0, 0, 0), xDir=(1, 0, 0), normal=(0, 0, 1)))
+        .circle(param.magnet_hole_diameter / 2)
+        .extrude(param.magnet_hole_depth)
+    )
+    result = result.cut(base_hole)
+
+    # tip magnet hole: axis horizontal, opening on the vertical tip face
+    tip_hole = (
+        cq.Workplane(
+            cq.Plane(origin=(tip_x, 0, tip_z), xDir=(0, 1, 0), normal=(-1, 0, 0))
+        )
+        .circle(param.magnet_hole_diameter / 2)
+        .extrude(param.magnet_hole_depth)
+    )
+    result = result.cut(tip_hole)
 
     return result
 
