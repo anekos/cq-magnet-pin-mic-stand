@@ -16,6 +16,7 @@ class Param(BuildParam):
     tip_chamfer: float = 1.0
     length: float = 150.0
     angle: float = 60.0
+    foot_length: float = 50.0
     magnet_hole_diameter: float = 15.1
     magnet_hole_depth: float = 3.0
 
@@ -50,6 +51,25 @@ def build(param: Param) -> cq.Workplane:
         )
     )
     result = result.cut(bottom_cutter)
+
+    # foot: an isosceles triangle gusset in the lean plane, symmetric about
+    # the vertical line through its own base's midpoint, entirely ahead of
+    # the base hole (nothing behind it). Its apex sits on the shaft's own
+    # centerline, so it merges into the shaft with no gap.
+    foot_apex_x = param.foot_length / 2
+    foot_plane = cq.Plane(
+        origin=(0, param.width / 2, 0), xDir=(1, 0, 0), normal=(0, -1, 0)
+    )
+    foot_apex_z = foot_apex_x * math.tan(angle_rad)
+    foot = (
+        cq.Workplane(foot_plane)
+        .moveTo(0, 0)
+        .lineTo(param.foot_length, 0)
+        .lineTo(foot_apex_x, foot_apex_z)
+        .close()
+        .extrude(param.width)
+    )
+    result = result.union(foot)
 
     # cut flat at the tip, perpendicular to the desk (vertical face)
     tip_x = dir_x * param.length
