@@ -109,6 +109,16 @@ def build(param: Param) -> cq.Workplane:
     )
     result = result.cut(base_hole)
 
+    # foot magnet hole: same as the base hole, centered under the foot
+    foot_hole = (
+        cq.Workplane(
+            cq.Plane(origin=(foot_apex_x, 0, 0), xDir=(1, 0, 0), normal=(0, 0, 1))
+        )
+        .circle(param.magnet_hole_diameter / 2)
+        .extrude(param.magnet_hole_depth)
+    )
+    result = result.cut(foot_hole)
+
     # tip magnet hole: axis horizontal, opening on the vertical tip face
     tip_hole = (
         cq.Workplane(
