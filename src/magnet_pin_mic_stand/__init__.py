@@ -57,10 +57,10 @@ def build(param: Param) -> cq.Workplane:
     # the base hole (nothing behind it). Its apex sits on the shaft's own
     # centerline, so it merges into the shaft with no gap.
     foot_apex_x = param.foot_length / 2
+    foot_apex_z = foot_apex_x * math.tan(angle_rad)
     foot_plane = cq.Plane(
         origin=(0, param.width / 2, 0), xDir=(1, 0, 0), normal=(0, -1, 0)
     )
-    foot_apex_z = foot_apex_x * math.tan(angle_rad)
     foot = (
         cq.Workplane(foot_plane)
         .moveTo(0, 0)
@@ -69,6 +69,18 @@ def build(param: Param) -> cq.Workplane:
         .close()
         .extrude(param.width)
     )
+
+    # round the foot's two rising edges - where its front slope meets the
+    # side faces, running from the desk up to the apex. These are the foot's
+    # counterparts of the shaft's own long corner edges (also rising from
+    # the desk, also rounded with corner_fillet), so they get the same
+    # radius. Selected on the standalone prism by their direction (tip to
+    # apex), where they are the only parallel pair.
+    front_slant_dir = cq.Vector(foot_apex_x - param.foot_length, 0, foot_apex_z)
+    foot = foot.edges(cq.selectors.ParallelDirSelector(front_slant_dir)).fillet(
+        param.corner_fillet
+    )
+
     result = result.union(foot)
 
     # cut flat at the tip, perpendicular to the desk (vertical face)
